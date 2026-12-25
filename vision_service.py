@@ -40,6 +40,7 @@ POSE_LANDMARK_GROUPS = {
 }
 POSE_MODEL = None
 POSE_MODEL_LOCK = threading.Lock()
+ANALYSIS_LOCK = threading.Lock()
 ALLOWED_TESTS = {"squats", "pushups", "jumps", "hexagon"}
 TEMP_VIDEOS = {}
 TEMP_VIDEOS_LOCK = threading.Lock()
@@ -52,6 +53,18 @@ def require_service_token(handler):
         if not hmac.compare_digest(supplied, SERVICE_TOKEN):
             return jsonify({"message": "Not authorized."}), 401
         return handler(*args, **kwargs)
+    return wrapped
+
+
+def serialize_analysis(handler):
+    @wraps(handler)
+    def wrapped(*args, **kwargs):
+        if not ANALYSIS_LOCK.acquire(blocking=False):
+            return jsonify({"message": "The analysis service is busy. Please retry shortly."}), 503
+        try:
+            return handler(*args, **kwargs)
+        finally:
+            ANALYSIS_LOCK.release()
     return wrapped
 
 
@@ -115,6 +128,7 @@ def health():
 
 @app.post("/compare_pose/<pose_name>")
 @require_service_token
+@serialize_analysis
 def compare_pose(pose_name):
     try:
         if pose_name not in POSE_KEYS:
@@ -195,6 +209,7 @@ def compare_pose(pose_name):
 
 @app.post("/evaluate/<test_type>")
 @require_service_token
+@serialize_analysis
 def evaluate_video(test_type):
     global POSE_MODEL
     cleanup_expired_videos()

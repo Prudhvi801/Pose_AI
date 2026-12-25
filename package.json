@@ -15,7 +15,7 @@
     "dev:web": "npm run dev --workspace=client",
     "build": "npm run build --workspace=client",
     "start": "node server/index.js",
-    "start:vision": "gunicorn --workers 1 --threads 1 --timeout 900 --bind 127.0.0.1:5001 vision_service:app",
+    "start:vision": "gunicorn --workers 1 --worker-class gthread --threads 4 --timeout 900 --bind 127.0.0.1:5001 vision_service:app",
     "migrate:users": "node server/scripts/migrate-sqlite-users.js"
   },
   "dependencies": {

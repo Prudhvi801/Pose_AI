@@ -8,4 +8,4 @@ COPY vision_service.py eval_script.py ./
 COPY static/ideal_poses ./static/ideal_poses
 COPY static/images ./static/images
 EXPOSE 5001
-CMD ["sh", "-c", "gunicorn --workers 1 --threads 1 --timeout 900 --bind 0.0.0.0:${PORT:-5001} vision_service:app"]
+CMD ["sh", "-c", "gunicorn --workers 1 --worker-class gthread --threads 4 --timeout 900 --bind 0.0.0.0:${PORT:-5001} vision_service:app"]

@@ -21,7 +21,7 @@ docker-compose.yml              Local development services
 
 ## Free deployment
 
-The included `render.yaml` deploys three separate Render services: a static React frontend, a Node API, and the Python analysis service. MongoDB is hosted separately on MongoDB Atlas. The app is designed for a small demo; free services can sleep when idle and have limited CPU and memory. Video analysis may be slow or exceed free compute limits for large or long recordings.
+The included `render.yaml` deploys three separate Render services: a static React frontend, a Node API, and the Python analysis service. MongoDB is hosted separately on MongoDB Atlas. The app is designed for a small demo; free services can sleep when idle and have limited CPU and memory. Video analysis may be slow or exceed free compute limits for large or long recordings. The Python service runs one heavy analysis at a time to preserve memory and keep health checks responsive; simultaneous analysis requests receive a retryable busy response.
 
 1. Create an Atlas M0 cluster and database user. Copy its connection string for `MONGO_URI`.
 2. Push this repository to a Git provider and create a Render Blueprint from it. Render reads `render.yaml` and builds the three services.
