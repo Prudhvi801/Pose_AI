@@ -1,0 +1,49 @@
+services:
+  - type: web
+    name: poseai-frontend
+    runtime: static
+    buildCommand: npm ci && npm run build
+    staticPublishPath: ./client/dist
+    routes:
+      - type: rewrite
+        source: /*
+        destination: /index.html
+    envVars:
+      - key: VITE_API_BASE_URL
+        value: https://poseai-api.onrender.com
+
+  - type: web
+    name: poseai-api
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile.api
+    dockerContext: .
+    healthCheckPath: /api/health/live
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: MONGO_URI
+        sync: false
+      - key: SECRET_KEY
+        generateValue: true
+      - key: VISION_SERVICE_URL
+        value: https://poseai-vision.onrender.com
+      - key: VISION_SERVICE_TOKEN
+        sync: false
+      - key: CLIENT_ORIGINS
+        value: https://poseai-frontend.onrender.com
+
+  - type: web
+    name: poseai-vision
+    runtime: docker
+    plan: free
+    dockerfilePath: ./Dockerfile.vision
+    dockerContext: .
+    healthCheckPath: /health
+    envVars:
+      - key: NODE_ENV
+        value: production
+      - key: VISION_SERVICE_TOKEN
+        sync: false
+      - key: VIDEO_TTL_SECONDS
+        value: "900"

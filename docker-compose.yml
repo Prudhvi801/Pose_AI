@@ -1,0 +1,56 @@
+services:
+  mongo:
+    image: mongo:8.0
+    restart: unless-stopped
+    ports:
+      - "127.0.0.1:27017:27017"
+    volumes:
+      - mongo-data:/data/db
+    healthcheck:
+      test: ["CMD", "mongosh", "--quiet", "--eval", "db.adminCommand('ping').ok"]
+      interval: 10s
+      timeout: 5s
+      retries: 8
+
+  vision:
+    build:
+      context: .
+      dockerfile: Dockerfile.vision
+    restart: unless-stopped
+    environment:
+      VISION_SERVICE_HOST: 0.0.0.0
+      VISION_SERVICE_PORT: 5001
+      VISION_SERVICE_TOKEN: ${VISION_SERVICE_TOKEN:-local-development-vision-token-1234}
+    volumes:
+      - ./static:/app/static
+    healthcheck:
+      test: ["CMD", "python", "-c", "import urllib.request; urllib.request.urlopen('http://127.0.0.1:5001/health', timeout=2)"]
+      interval: 15s
+      timeout: 5s
+      retries: 6
+
+  web:
+    build:
+      context: .
+      dockerfile: Dockerfile.web
+    restart: unless-stopped
+    depends_on:
+      mongo:
+        condition: service_healthy
+      vision:
+        condition: service_healthy
+    environment:
+      PORT: 3000
+      MONGO_URI: mongodb://mongo:27017/poseai
+      VISION_SERVICE_URL: http://vision:5001
+      VISION_SERVICE_TOKEN: ${VISION_SERVICE_TOKEN:-local-development-vision-token-1234}
+      CLIENT_ORIGINS: ${CLIENT_ORIGINS:-http://localhost:5173,http://localhost:3000}
+      SECRET_KEY: ${SECRET_KEY:?Set SECRET_KEY in the environment or a local .env file}
+      NODE_ENV: production
+    ports:
+      - "3000:3000"
+    volumes:
+      - ./static:/app/static
+
+volumes:
+  mongo-data:

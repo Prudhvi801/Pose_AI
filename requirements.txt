@@ -1,6 +1,4 @@
-flask
-opencv-python==4.7.0.72
+Flask>=3.0,<4
+gunicorn>=22,<24
 mediapipe==0.10.20
 numpy==1.26.4
-bcrypt
-gunicorn

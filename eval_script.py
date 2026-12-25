@@ -32,10 +32,15 @@ def calculate_angle(a, b, c):
     return 360 - angle if angle > 180 else angle
 
 def squat_test(cap, out):
-    counter, stage, live_feedback = 0, None, "Start!"
+    counter, stage, live_feedback = 0, None, "Start with your full body in frame."
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    fps = fps if np.isfinite(fps) and 1 <= fps <= 120 else 25.0
+    frame_index = 0
     while cap.isOpened():
         ret, frame = cap.read()
         if not ret: break
+        elapsed = frame_index / fps
+        frame_index += 1
         image = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         image.flags.writeable = False
         results = pose.process(image)
@@ -43,30 +48,47 @@ def squat_test(cap, out):
         image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
         if results.pose_landmarks:
             landmarks = results.pose_landmarks.landmark
-            hip = [landmarks[mp_pose.PoseLandmark.LEFT_HIP.value].x, landmarks[mp_pose.PoseLandmark.LEFT_HIP.value].y]
-            knee = [landmarks[mp_pose.PoseLandmark.LEFT_KNEE.value].x, landmarks[mp_pose.PoseLandmark.LEFT_KNEE.value].y]
-            ankle = [landmarks[mp_pose.PoseLandmark.LEFT_ANKLE.value].x, landmarks[mp_pose.PoseLandmark.LEFT_ANKLE.value].y]
-            angle = calculate_angle(hip, knee, ankle)
-            if angle > 160: 
-                stage = 'up'
-                live_feedback = "Go Lower!"
-            if angle < 90 and stage == 'up':
-                stage = 'down'
-                counter += 1
-                live_feedback = "Nice rep!"
+            side = mp_pose.PoseLandmark.LEFT_HIP.value
+            if landmarks[side].visibility < 0.45: side = mp_pose.PoseLandmark.RIGHT_HIP.value
+            knee_id = mp_pose.PoseLandmark.LEFT_KNEE.value if side == mp_pose.PoseLandmark.LEFT_HIP.value else mp_pose.PoseLandmark.RIGHT_KNEE.value
+            ankle_id = mp_pose.PoseLandmark.LEFT_ANKLE.value if side == mp_pose.PoseLandmark.LEFT_HIP.value else mp_pose.PoseLandmark.RIGHT_ANKLE.value
+            visible = min(landmarks[i].visibility for i in (side, knee_id, ankle_id)) >= 0.45
+            hip, knee, ankle = ([landmarks[i].x, landmarks[i].y] for i in (side, knee_id, ankle_id))
+            if not visible:
+                live_feedback = "Turn sideways; keep hips, knees and ankles visible."
+            else:
+                angle = calculate_angle(hip, knee, ankle)
+                if angle > 155:
+                    if stage == 'down':
+                        counter += 1
+                        live_feedback = "Valid squat counted."
+                    else:
+                        live_feedback = "Lower with control to about 90° at the knee."
+                    stage = 'up'
+                elif angle <= 95 and stage == 'up':
+                    stage = 'down'
+                    live_feedback = "Good depth. Stand tall to complete the rep."
             mp_drawing.draw_landmarks(image, results.pose_landmarks, mp_pose.POSE_CONNECTIONS)
         else:
             live_feedback = "Pose not detected"
-        draw_text(image, f"Squat Counter: {counter}", (10, 35), (255, 70, 0), 0.8, 2)
-        draw_text(image, f"{live_feedback}", (10, 65), (72, 255, 120), 0.75, 2)
+        draw_text(image, f"Time: {max(0, 60 - int(elapsed))}s | Valid reps: {counter}", (10, 35), (255, 70, 0), 0.68, 2)
+        draw_text(image, f"{live_feedback}", (10, 65), (72, 255, 120), 0.58, 2)
         out.write(image)
-    return f"Squat Test Complete. Total Squats: {counter}"
+        if elapsed >= 60: break
+    measured_seconds = min(60.0, frame_index / fps)
+    completion = "60-second test" if measured_seconds >= 59.5 else f"{measured_seconds:.1f}-second recording"
+    return f"Squat assessment ({completion}). Valid squats counted: {counter}. Only full repetitions from standing to approximately 90° knee bend and back to standing were counted."
 
 def pushup_test(cap, out):
-    counter, stage, live_feedback = 0, None, "Start!"
+    counter, stage, live_feedback = 0, None, "Use a side view and keep your body in frame."
+    fps = cap.get(cv2.CAP_PROP_FPS)
+    fps = fps if np.isfinite(fps) and 1 <= fps <= 120 else 25.0
+    frame_index = 0
     while cap.isOpened():
         ret, frame = cap.read()
         if not ret: break
+        elapsed = frame_index / fps
+        frame_index += 1
         image_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         image_rgb.flags.writeable = False
         results = pose.process(image_rgb)
@@ -74,38 +96,50 @@ def pushup_test(cap, out):
         image = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2BGR)
         if results.pose_landmarks:
             landmarks = results.pose_landmarks.landmark
-            left_shoulder = landmarks[mp_pose.PoseLandmark.LEFT_SHOULDER.value]
-            left_elbow = landmarks[mp_pose.PoseLandmark.LEFT_ELBOW.value]
-            left_wrist = landmarks[mp_pose.PoseLandmark.LEFT_WRIST.value]
-            right_shoulder = landmarks[mp_pose.PoseLandmark.RIGHT_SHOULDER.value]
-            right_wrist = landmarks[mp_pose.PoseLandmark.RIGHT_WRIST.value]
+            shoulder_id = mp_pose.PoseLandmark.LEFT_SHOULDER.value
+            if landmarks[shoulder_id].visibility < 0.45: shoulder_id = mp_pose.PoseLandmark.RIGHT_SHOULDER.value
+            elbow_id = mp_pose.PoseLandmark.LEFT_ELBOW.value if shoulder_id == mp_pose.PoseLandmark.LEFT_SHOULDER.value else mp_pose.PoseLandmark.RIGHT_ELBOW.value
+            wrist_id = mp_pose.PoseLandmark.LEFT_WRIST.value if shoulder_id == mp_pose.PoseLandmark.LEFT_SHOULDER.value else mp_pose.PoseLandmark.RIGHT_WRIST.value
+            hip_id = mp_pose.PoseLandmark.LEFT_HIP.value if shoulder_id == mp_pose.PoseLandmark.LEFT_SHOULDER.value else mp_pose.PoseLandmark.RIGHT_HIP.value
+            ankle_id = mp_pose.PoseLandmark.LEFT_ANKLE.value if shoulder_id == mp_pose.PoseLandmark.LEFT_SHOULDER.value else mp_pose.PoseLandmark.RIGHT_ANKLE.value
+            left_shoulder, left_elbow, left_wrist = landmarks[shoulder_id], landmarks[elbow_id], landmarks[wrist_id]
+            hip, ankle = landmarks[hip_id], landmarks[ankle_id]
             elbow_angle = calculate_angle(
                 [left_shoulder.x, left_shoulder.y],
                 [left_elbow.x, left_elbow.y],
                 [left_wrist.x, left_wrist.y]
             )
-            hands_on_ground = (left_wrist.y > left_shoulder.y) and (right_wrist.y > right_shoulder.y)
-            if hands_on_ground:
-                if elbow_angle > 160: 
-                    stage = 'up'
-                    live_feedback = "Go Deeper!"
-                if elbow_angle < 90 and stage == 'up':
-                    stage = 'down'
+            visible = min(left_shoulder.visibility, left_elbow.visibility, left_wrist.visibility, hip.visibility, ankle.visibility) >= 0.45
+            body_angle = calculate_angle([left_shoulder.x, left_shoulder.y], [hip.x, hip.y], [ankle.x, ankle.y])
+            if not visible:
+                live_feedback = "Use a side view; keep shoulder, elbow, wrist, hip and ankle visible."
+            elif body_angle < 150:
+                live_feedback = "Keep your shoulders, hips and ankles in a straight line."
+            elif elbow_angle > 155:
+                if stage == 'down':
                     counter += 1
-                    live_feedback = "Good pushup!"
+                    live_feedback = "Valid push-up counted."
+                else:
+                    live_feedback = "Lower with control until the elbow is near 90°."
+                stage = 'up'
+            elif elbow_angle <= 95 and stage == 'up':
+                stage = 'down'
+                live_feedback = "Good depth. Press back to full elbow extension."
             mp_drawing.draw_landmarks(image, results.pose_landmarks, mp_pose.POSE_CONNECTIONS)
         else:
             live_feedback = "Pose not detected"
-        draw_text(image, f"Pushup Counter: {counter}", (10, 35), (255, 70, 0), 0.8, 2)
-        draw_text(image, f"{live_feedback}", (10, 65), (72, 255, 120), 0.75, 2)
+        draw_text(image, f"Time: {max(0, 60 - int(elapsed))}s | Valid reps: {counter}", (10, 35), (255, 70, 0), 0.68, 2)
+        draw_text(image, f"{live_feedback}", (10, 65), (72, 255, 120), 0.58, 2)
         out.write(image)
-    return f"Pushup Test Complete. Total Pushups: {counter}"
+        if elapsed >= 60: break
+    measured_seconds = min(60.0, frame_index / fps)
+    completion = "60-second test" if measured_seconds >= 59.5 else f"{measured_seconds:.1f}-second recording"
+    return f"Push-up assessment ({completion}). Valid push-ups counted: {counter}. Only full repetitions from near 90° elbow bend to full extension were counted."
 
 def jump_test(cap, out):
-    real_hip_height_cm = 100
     baseline_hip_y, prev_hip_y = None, None
     jump_started, max_jump_height_px, jump_count = False, 0, 0
-    live_feedback, output = "Start!", ""
+    live_feedback = "Stand side-on, full body visible. Camera motion is not calibrated height."
     while cap.isOpened():
         ret, frame = cap.read()
         if not ret: break
@@ -120,8 +154,6 @@ def jump_test(cap, out):
             hip_y_px = int(left_hip.y * frame.shape[0])
             if baseline_hip_y is None:
                 baseline_hip_y = hip_y_px
-                pixels_hip_height = frame.shape[0] - baseline_hip_y
-                pixels_per_cm = pixels_hip_height / real_hip_height_cm if pixels_hip_height else 1
             if prev_hip_y is not None:
                 if not jump_started and (baseline_hip_y - hip_y_px) > 30:
                     jump_started = True
@@ -132,9 +164,7 @@ def jump_test(cap, out):
                 if jump_started and (hip_y_px >= baseline_hip_y - 10):
                     jump_started = False
                     jump_count += 1
-                    jump_height_cm = max_jump_height_px / pixels_per_cm
-                    live_feedback = f"Jump {jump_count}: {jump_height_cm:.2f} cm"
-                    output += live_feedback + "\n"
+                    live_feedback = f"Jump {jump_count} detected. Compare standing reach to jump reach at a wall."
             prev_hip_y = hip_y_px
             mp_drawing.draw_landmarks(image, results.pose_landmarks, mp_pose.POSE_CONNECTIONS)
         else:
@@ -142,16 +172,15 @@ def jump_test(cap, out):
         draw_text(image, f"Jump Counter: {jump_count}", (10, 35), (255, 70, 0), 0.8, 2)
         draw_text(image, f"{live_feedback}", (10, 65), (72, 255, 120), 0.75, 2)
         out.write(image)
-    output += f"Jump Test Complete. Total jumps: {jump_count}"
-    return output
+    return f"Vertical jump video review complete. Jumps detected: {jump_count}. Measure standing reach and jump touch at a wall; record the best of three. Camera-only hip motion is not a calibrated jump-height measurement."
 
 def hexagon_test(cap, out):
-    output = "Hexagon Test evaluation not implemented yet.\n"
+    output = "Hexagon course timing cannot be validated reliably from this uncalibrated single camera recording. Use a 60.5 cm-per-side taped hexagon, time three circuits, and record faults manually.\n"
     while cap.isOpened():
         ret, frame = cap.read()
         if not ret: break
         # Overlay feedback on each frame
-        draw_text(frame, "Hexagon Test evaluation not implemented.", (10, 35), (200, 90, 200), 0.8, 2)
+        draw_text(frame, "Manual timing required: 60.5 cm hexagon / 3 circuits", (10, 35), (200, 90, 200), 0.65, 2)
         out.write(frame)
     return output
 

@@ -1,15 +1,35 @@
 {
-  "name": "fitness-eval",
-  "version": "1.0.0",
-  "description": "Fitness assessment platform",
-  "main": "server.js",
+  "name": "poseai-platform",
+  "version": "2.0.0",
+  "private": true,
+  "engines": {
+    "node": ">=22.12.0"
+  },
+  "workspaces": [
+    "client"
+  ],
   "scripts": {
-    "start": "node server.js"
+    "dev": "concurrently -k -n api,vision,web -c blue,green,magenta \"npm:dev:api\" \"npm:dev:vision\" \"npm:dev:web\"",
+    "dev:api": "node server/index.js",
+    "dev:vision": "python vision_service.py",
+    "dev:web": "npm run dev --workspace=client",
+    "build": "npm run build --workspace=client",
+    "start": "node server/index.js",
+    "start:vision": "gunicorn --workers 1 --threads 1 --timeout 900 --bind 127.0.0.1:5001 vision_service:app",
+    "migrate:users": "node server/scripts/migrate-sqlite-users.js"
   },
   "dependencies": {
-    "express": "^4.18.2",
-    "multer": "^1.4.5",
-    "sqlite3": "^5.1.6",
-    "express-session": "^1.17.3"
+    "axios": "^1.8.4",
+    "bcryptjs": "^2.4.3",
+    "dotenv": "^16.4.7",
+    "express": "^4.21.2",
+    "express-rate-limit": "^8.7.6",
+    "form-data": "^4.0.2",
+    "helmet": "^8.1.0",
+    "mongoose": "^9.13.6",
+    "multer": "^2.5.0"
+  },
+  "devDependencies": {
+    "concurrently": "^9.1.2"
   }
 }
