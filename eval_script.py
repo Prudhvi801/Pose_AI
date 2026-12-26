@@ -11,10 +11,24 @@ EVAL_FOLDER = os.path.join("static", "evaluated_videos")
 os.makedirs(EVAL_FOLDER, exist_ok=True)
 
 mp_pose = mp.solutions.pose
-pose = mp_pose.Pose(
-    min_detection_confidence=0.5,
-    min_tracking_confidence=0.5
-)
+pose = None
+
+
+def initialize_pose():
+    global pose
+    if pose is None:
+        pose = mp_pose.Pose(
+            min_detection_confidence=0.5,
+            min_tracking_confidence=0.5
+        )
+    return pose
+
+
+def close_pose():
+    global pose
+    if pose is not None:
+        pose.close()
+        pose = None
 
 mp_drawing = mp.solutions.drawing_utils
 
@@ -43,7 +57,7 @@ def squat_test(cap, out):
         frame_index += 1
         image = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         image.flags.writeable = False
-        results = pose.process(image)
+        results = initialize_pose().process(image)
         image.flags.writeable = True
         image = cv2.cvtColor(image, cv2.COLOR_RGB2BGR)
         if results.pose_landmarks:
@@ -91,7 +105,7 @@ def pushup_test(cap, out):
         frame_index += 1
         image_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         image_rgb.flags.writeable = False
-        results = pose.process(image_rgb)
+        results = initialize_pose().process(image_rgb)
         image_rgb.flags.writeable = True
         image = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2BGR)
         if results.pose_landmarks:
@@ -145,7 +159,7 @@ def jump_test(cap, out):
         if not ret: break
         image_rgb = cv2.cvtColor(frame, cv2.COLOR_BGR2RGB)
         image_rgb.flags.writeable = False
-        results = pose.process(image_rgb)
+        results = initialize_pose().process(image_rgb)
         image_rgb.flags.writeable = True
         image = cv2.cvtColor(image_rgb, cv2.COLOR_RGB2BGR)
         if results.pose_landmarks:
@@ -229,31 +243,38 @@ def process_video(video_path, test_function):
     return output_text, relative_path
 
 
+def run_evaluation(test_type, video_path):
+    test_type = str(test_type).lower()
+    if not os.path.exists(video_path):
+        raise FileNotFoundError(f"Video not found at {video_path}")
+
+    test_functions = {
+        "squats": squat_test,
+        "pushups": pushup_test,
+        "jumps": jump_test,
+        "hexagon": hexagon_test,
+    }
+    test_function = test_functions.get(test_type)
+    if test_function is None:
+        raise ValueError("Unknown test type")
+
+    start_time = time.time()
+    initialize_pose()
+    try:
+        result_text, out_video = process_video(video_path, test_function)
+        duration = time.time() - start_time
+        result_text += f"\nProcessing Time: {duration:.2f} sec"
+        return {"result": result_text, "video": out_video.replace("\\", "/")}
+    finally:
+        close_pose()
+
+
 if __name__ == "__main__":
     if len(sys.argv) < 3:
         print(json.dumps({"result": "Usage: python eval_script.py <test_type> <video_path>", "video": ""}))
         sys.exit(1)
-    test_type = sys.argv[1].lower()
-    video_path = sys.argv[2]
-    if not os.path.exists(video_path):
-        print(json.dumps({"result": f"Error: Video not found at {video_path}", "video": ""}))
-        sys.exit(1)
-    start_time = time.time()
     try:
-        if test_type == 'squats':
-            result_text, out_video = process_video(video_path, squat_test)
-        elif test_type == 'pushups':
-            result_text, out_video = process_video(video_path, pushup_test)
-        elif test_type == 'jumps':
-            result_text, out_video = process_video(video_path, jump_test)
-        elif test_type == 'hexagon':
-            result_text, out_video = process_video(video_path, hexagon_test)
-        else:
-            result_text = "Unknown test type"
-            out_video = video_path
-        duration = time.time() - start_time
-        result_text += f"\nProcessing Time: {duration:.2f} sec"
-        print(json.dumps({"result": result_text, "video": out_video.replace('\\', '/') }))
+        print(json.dumps(run_evaluation(sys.argv[1], sys.argv[2])))
     except Exception as ex:
         print(json.dumps({"result": f"Unexpected error: {ex}", "video": ""}))
         sys.exit(1)

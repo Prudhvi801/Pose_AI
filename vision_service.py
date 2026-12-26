@@ -1,10 +1,8 @@
 """Private HTTP adapter for the existing MediaPipe/OpenCV evaluation pipeline."""
-import json
 import hmac
 import os
 import shutil
 import subprocess
-import sys
 import threading
 import tempfile
 import time
@@ -12,6 +10,7 @@ import uuid
 from functools import wraps
 
 import cv2
+import eval_script as physical_eval
 import mediapipe as mp
 import numpy as np
 from flask import Flask, jsonify, request, send_file
@@ -236,24 +235,8 @@ def evaluate_video(test_type):
             if POSE_MODEL is not None:
                 POSE_MODEL.close()
                 POSE_MODEL = None
-        completed = subprocess.run(
-            [sys.executable, os.path.join(BASE_DIR, "eval_script.py"), test_type, source_path],
-            cwd=work_dir,
-            capture_output=True,
-            text=True,
-            timeout=900,
-        )
-        parsed = None
-        for line in reversed(completed.stdout.splitlines()):
-            try:
-                parsed = json.loads(line)
-                break
-            except json.JSONDecodeError:
-                continue
-        if completed.returncode != 0 or not parsed:
-            app.logger.error("Video evaluation failed: %s", completed.stderr[-4000:])
-            return jsonify({"message": "Video analysis failed. Check the recording and try again."}), 500
-
+        physical_eval.EVAL_FOLDER = eval_dir
+        parsed = physical_eval.run_evaluation(test_type, source_path)
         relative_video = parsed.get("video", "").replace("\\", "/")
         filename = os.path.basename(relative_video)
         source_output = os.path.join(eval_dir, filename)
@@ -272,9 +255,6 @@ def evaluate_video(test_type):
             TEMP_VIDEOS[video_id] = {"path": final_output, "directory": work_dir, "expires_at": time.time() + VIDEO_TTL_SECONDS}
         keep_video = True
         return jsonify({"result": parsed.get("result", "Analysis complete."), "videoId": video_id})
-    except subprocess.TimeoutExpired:
-        shutil.rmtree(work_dir, ignore_errors=True)
-        return jsonify({"message": "Video analysis took too long. Try a shorter recording."}), 504
     except Exception:
         shutil.rmtree(work_dir, ignore_errors=True)
         app.logger.exception("Video evaluation request failed")
